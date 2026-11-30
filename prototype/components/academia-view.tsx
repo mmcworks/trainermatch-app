@@ -2625,10 +2625,19 @@ export const AcademiaView: React.FC = () => {
                   className="relative h-24 rounded-squircle-sm overflow-hidden bg-slate-100 dark:bg-navy-900 shadow-sm border border-slate-100 dark:border-slate-700 cursor-pointer group"
                   title="Clique para editar dados da academia"
                 >
-                  <img src={currentGym.facadeUrl} alt="Fachada" className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
-                  <div className="absolute inset-0 bg-gradient-to-t from-navy-900/90 via-navy-900/20 to-transparent flex items-end p-2.5 justify-between">
-                    <span className="text-white text-xs font-bold truncate">{currentGym.name}</span>
-                    <span className="text-[10px] text-primary-light font-semibold opacity-0 group-hover:opacity-100 transition-opacity">Editar perfil</span>
+                  <img src={profileFacade || currentGym.facadeUrl} alt="Fachada" className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-navy-900/90 via-navy-900/20 to-transparent flex items-end p-2.5 justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-9 h-9 rounded-full bg-white/95 dark:bg-navy-900/95 p-0.5 border border-white/80 dark:border-slate-700 flex-shrink-0 overflow-hidden shadow-md flex items-center justify-center">
+                        {(profileLogo || currentGym.logo) ? (
+                          <img src={profileLogo || currentGym.logo} alt="Logo" className="w-full h-full object-cover rounded-full" />
+                        ) : (
+                          <Building2 size={16} className="text-primary" />
+                        )}
+                      </div>
+                      <span className="text-white text-xs font-bold truncate drop-shadow-xs">{profileName || currentGym.name}</span>
+                    </div>
+                    <span className="text-[10px] text-primary-light font-semibold opacity-0 group-hover:opacity-100 transition-opacity shrink-0">Editar perfil</span>
                   </div>
                 </div>
               </div>

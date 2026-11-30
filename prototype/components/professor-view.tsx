@@ -1408,50 +1408,48 @@ export const ProfessorView: React.FC = () => {
           {/* 2. Mini Mapa Visual e Clicável com Cobertura Real */}
           <div
             onClick={() => setShowMapModal(true)}
-            className="group relative bg-card dark:bg-navy-800 rounded-squircle p-3.5 shadow-soft border border-slate-100 dark:border-slate-800 cursor-pointer hover:border-primary/50 transition-all hover:shadow-md"
+            className="group relative h-[156px] rounded-squircle overflow-hidden bg-slate-200 dark:bg-navy-950 shadow-soft cursor-pointer transition-all hover:shadow-md flex items-center justify-center"
             title="Clique para abrir o mapa interativo ampliado"
           >
-            <div className="relative h-32 rounded-squircle-sm overflow-hidden bg-slate-200 dark:bg-navy-950 flex items-center justify-center border border-slate-200/80 dark:border-slate-700/80">
-              {/* Imagem de Cartografia / Mapa com Tiles OSM reais */}
-              <iframe
-                title="Mini Mapa"
-                src={`https://www.openstreetmap.org/export/embed.html?bbox=-40.38,-20.35,-40.26,-20.27&layer=mapnik&marker=-20.3155,-40.3128`}
-                className="absolute inset-0 w-full h-full border-0 pointer-events-none opacity-85 dark:opacity-60 contrast-125"
-                loading="lazy"
+            {/* Imagem de Cartografia / Mapa com Tiles OSM reais */}
+            <iframe
+              title="Mini Mapa"
+              src={`https://www.openstreetmap.org/export/embed.html?bbox=-40.38,-20.35,-40.26,-20.27&layer=mapnik&marker=-20.3155,-40.3128`}
+              className="absolute inset-0 w-full h-full border-0 pointer-events-none opacity-85 dark:opacity-60 contrast-125"
+              loading="lazy"
+            />
+
+            {/* Círculo de Cobertura do Raio em SVG */}
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+              <div
+                className="rounded-full border-2 border-primary bg-primary/20 animate-pulse transition-all duration-500"
+                style={{
+                  width: `${Math.min(240, 70 + (searchRadiusKm / 100) * 160)}px`,
+                  height: `${Math.min(240, 70 + (searchRadiusKm / 100) * 160)}px`
+                }}
               />
+            </div>
 
-              {/* Círculo de Cobertura do Raio em SVG */}
-              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                <div
-                  className="rounded-full border-2 border-primary bg-primary/20 animate-pulse transition-all duration-500"
-                  style={{
-                    width: `${Math.min(240, 70 + (searchRadiusKm / 100) * 160)}px`,
-                    height: `${Math.min(240, 70 + (searchRadiusKm / 100) * 160)}px`
-                  }}
-                />
+            {/* Marcador Central do Usuário */}
+            <div className="relative z-10 flex flex-col items-center pointer-events-none">
+              <div className="w-8 h-8 rounded-full bg-primary text-white flex items-center justify-center shadow-lg ring-4 ring-white/60 dark:ring-navy-900/60">
+                <MapPin size={16} />
               </div>
+              <span className="text-[11px] font-black text-navy-900 dark:text-white mt-1 bg-white/95 dark:bg-navy-900/95 px-2.5 py-0.5 rounded-full shadow-xs border border-slate-200 dark:border-slate-700">
+                Você está aqui ({searchRadiusKm} km)
+              </span>
+            </div>
 
-              {/* Marcador Central do Usuário */}
-              <div className="relative z-10 flex flex-col items-center pointer-events-none">
-                <div className="w-8 h-8 rounded-full bg-primary text-white flex items-center justify-center shadow-lg ring-4 ring-white/60 dark:ring-navy-900/60">
-                  <MapPin size={16} />
-                </div>
-                <span className="text-[11px] font-black text-navy-900 dark:text-white mt-1 bg-white/95 dark:bg-navy-900/95 px-2.5 py-0.5 rounded-full shadow-xs border border-slate-200 dark:border-slate-700">
-                  Você está aqui ({searchRadiusKm} km)
-                </span>
-              </div>
+            {/* Botão Flutuante de Abrir Mapa */}
+            <div className="absolute top-2.5 right-2.5 z-20 bg-white/95 dark:bg-navy-900/95 hover:bg-white text-navy-900 dark:text-white text-[10px] font-extrabold px-2.5 py-1 rounded-full shadow-md flex items-center gap-1 border border-slate-200 dark:border-slate-700 backdrop-blur-xs group-hover:scale-105 transition-transform">
+              <Maximize2 size={12} className="text-primary" />
+              <span>Ver Mapa Completo</span>
+            </div>
 
-              {/* Botão Flutuante de Abrir Mapa */}
-              <div className="absolute top-2.5 right-2.5 z-20 bg-white/95 dark:bg-navy-900/95 hover:bg-white text-navy-900 dark:text-white text-[10px] font-extrabold px-2.5 py-1 rounded-full shadow-md flex items-center gap-1 border border-slate-200 dark:border-slate-700 backdrop-blur-xs group-hover:scale-105 transition-transform">
-                <Maximize2 size={12} className="text-primary" />
-                <span>Ver Mapa Completo</span>
-              </div>
-
-              {/* Banner inferior com contador de vagas */}
-              <div className="absolute bottom-2 inset-x-2 z-20 bg-navy-950/85 backdrop-blur-md text-white text-[11px] font-bold py-1.5 px-3 rounded-xl flex items-center justify-between">
-                <span>{filteredShifts.length} {filteredShifts.length === 1 ? "vaga no raio selecionado" : "vagas no raio selecionado"}</span>
-                <span className="text-primary font-black text-[10px]">Toque para explorar →</span>
-              </div>
+            {/* Banner inferior com contador de vagas */}
+            <div className="absolute bottom-2 inset-x-2 z-20 bg-navy-950/85 backdrop-blur-md text-white text-[11px] font-bold py-1.5 px-3 rounded-xl flex items-center justify-between">
+              <span>{filteredShifts.length} {filteredShifts.length === 1 ? "vaga no raio selecionado" : "vagas no raio selecionado"}</span>
+              <span className="text-primary font-black text-[10px]">Toque para explorar →</span>
             </div>
           </div>
 
