@@ -75,6 +75,7 @@ import { ReviewModal } from "@/components/review-modal";
 import { CancelShiftModal } from "@/components/cancel-shift-modal";
 import { cropAndCompressImage } from "@/lib/image-utils";
 import { LocationCombobox } from "@/components/location-combobox";
+import { PullToRefresh } from "@/components/pull-to-refresh";
 
 const EXP_MONTH_OPTIONS = [
   { value: "01", label: "01 - Janeiro" },
@@ -153,6 +154,7 @@ export const ProfessorView: React.FC = () => {
     isMockDataEnabled,
     toggleMockData,
     clearMockData,
+    syncWithBackend,
     logout,
     deleteAccount
   } = useAppStore();
@@ -193,13 +195,13 @@ export const ProfessorView: React.FC = () => {
   // Sub-aba de Agenda e Grade de Disponibilidade + Calendário Horizontal de Linha Única
   const [agendaSubTab, setAgendaSubTab] = useState<"aulas" | "grade">("aulas");
   const [agendaDayTab, setAgendaDayTab] = useState<"confirmadas" | "disponiveis">("confirmadas");
-  const [selectedYear, setSelectedYear] = useState<number>(2026);
-  const [selectedMonth, setSelectedMonth] = useState<number>(11); // 1 = Jan, 11 = Nov, 12 = Dez
+  const [selectedYear, setSelectedYear] = useState<number>(() => new Date().getFullYear());
+  const [selectedMonth, setSelectedMonth] = useState<number>(() => new Date().getMonth() + 1); // 1 = Jan ... 12 = Dez
   const [selectedDayNumber, setSelectedDayNumber] = useState<number | null>(new Date().getDate()); // foco no dia atual (visualização primária)
   const todayButtonRef = useRef<HTMLButtonElement | null>(null);
   const [showCalendarYearModal, setShowCalendarYearModal] = useState<boolean>(false);
   const [showMonthOverviewModal, setShowMonthOverviewModal] = useState<boolean>(false);
-  const [navYear, setNavYear] = useState<number>(2026);
+  const [navYear, setNavYear] = useState<number>(() => new Date().getFullYear());
   const [isScheduleInfoOpen, setIsScheduleInfoOpen] = useState<boolean>(false);
   const [saveAvailabilityMsg, setSaveAvailabilityMsg] = useState<string | null>(null);
   const [slotInputs, setSlotInputs] = useState<Record<number, {
@@ -1254,10 +1256,8 @@ export const ProfessorView: React.FC = () => {
   const currentTodayDay = systemToday.getDate();
   const currentTodayMonth = systemToday.getMonth() + 1;
   const currentTodayYear = systemToday.getFullYear();
-  // Se estiver no mês e ano atuais do sistema ou no mês padrão mockado (Novembro/2026)
   const isCurrentMonthView =
-    (selectedYear === currentTodayYear && selectedMonth === currentTodayMonth) ||
-    (selectedYear === 2026 && selectedMonth === 11);
+    selectedYear === currentTodayYear && selectedMonth === currentTodayMonth;
   const targetTodayDay = isCurrentMonthView ? currentTodayDay : 1;
 
   // Scroll suave com foco no dia atual ao abrir ou trocar para a agenda
@@ -1335,6 +1335,7 @@ export const ProfessorView: React.FC = () => {
 
   return (
     <div className="max-w-md landscape:max-w-3xl mx-auto min-h-screen bg-background dark:bg-navy-900 text-navy-900 dark:text-slate-100 pb-28 landscape:pb-20 shadow-2xl overflow-hidden relative font-sans transition-colors duration-200">
+      <PullToRefresh onRefresh={syncWithBackend}>
       
       {/* ===================== TAB: INÍCIO ===================== */}
       {activeTab === "inicio" && (
@@ -1864,8 +1865,8 @@ export const ProfessorView: React.FC = () => {
         className="p-5 space-y-4"
       >
         {(() => {
-          // Mês base: Novembro 2026 (mês 10 no JS Date 0-indexado)
-          const currentCalDate = new Date(2026, 10 + calendarMonthOffset, 1);
+          const now = new Date();
+          const currentCalDate = new Date(now.getFullYear(), now.getMonth() + calendarMonthOffset, 1);
           const monthNames = [
             "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
             "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
@@ -2050,9 +2051,13 @@ export const ProfessorView: React.FC = () => {
               </span>
               {[
                 { id: "todos", label: "Todos os Meses" },
-                { id: "2026-11", label: "Nov/2026" },
-                { id: "2026-10", label: "Out/2026" },
-                { id: "2026-09", label: "Set/2026" }
+                ...Array.from({ length: 3 }, (_, idx) => {
+                  const d = new Date(currentTodayYear, currentTodayMonth - 1 - idx, 1);
+                  const y = d.getFullYear();
+                  const m = d.getMonth() + 1;
+                  const shortNames = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+                  return { id: `${y}-${String(m).padStart(2, "0")}`, label: `${shortNames[m - 1]}/${y}` };
+                })
               ].map((m) => (
                 <button
                   key={m.id}
@@ -2409,7 +2414,7 @@ export const ProfessorView: React.FC = () => {
                       }
                       setSelectedMonth(nextMonth);
                       setSelectedYear(nextYear);
-                      const isNowCurrent = (nextYear === currentTodayYear && nextMonth === currentTodayMonth) || (nextYear === 2026 && nextMonth === 11);
+                      const isNowCurrent = nextYear === currentTodayYear && nextMonth === currentTodayMonth;
                       setSelectedDayNumber(isNowCurrent ? currentTodayDay : null);
                     }}
                     className="p-1 rounded-xl text-slate-400 hover:text-navy-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-navy-800 transition-colors"
@@ -2434,9 +2439,9 @@ export const ProfessorView: React.FC = () => {
                       <Calendar size={13} strokeWidth={1.5} className="text-slate-400 group-hover:text-primary transition-colors" />
                     </h2>
                     <span className="text-[10px] text-muted dark:text-slate-400 font-semibold block mt-0.5">
-                      {selectedYear < 2026 || (selectedYear === 2026 && selectedMonth < 11)
+                      {selectedYear < currentTodayYear || (selectedYear === currentTodayYear && selectedMonth < currentTodayMonth)
                         ? "Histórico Realizado"
-                        : selectedYear === 2026 && selectedMonth === 11
+                        : selectedYear === currentTodayYear && selectedMonth === currentTodayMonth
                         ? "Mês atual"
                         : "Programação Futura"}
                     </span>
@@ -2456,7 +2461,7 @@ export const ProfessorView: React.FC = () => {
                       }
                       setSelectedMonth(nextMonth);
                       setSelectedYear(nextYear);
-                      const isNowCurrent = (nextYear === currentTodayYear && nextMonth === currentTodayMonth) || (nextYear === 2026 && nextMonth === 11);
+                      const isNowCurrent = nextYear === currentTodayYear && nextMonth === currentTodayMonth;
                       setSelectedDayNumber(isNowCurrent ? currentTodayDay : null);
                     }}
                     className="p-1 rounded-xl text-slate-400 hover:text-navy-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-navy-800 transition-colors"
@@ -2606,7 +2611,7 @@ export const ProfessorView: React.FC = () => {
               </div>
 
               {/* Se for mês anterior ou encerrado, exibir resumo financeiro */}
-              {monthAllConfirmedShifts.length > 0 && (selectedYear < 2026 || (selectedYear === 2026 && selectedMonth < 11)) && (
+              {monthAllConfirmedShifts.length > 0 && (selectedYear < currentTodayYear || (selectedYear === currentTodayYear && selectedMonth < currentTodayMonth)) && (
                 <div className="bg-gradient-to-r from-emerald-500/10 to-teal-500/10 dark:from-emerald-950/40 dark:to-teal-950/40 border border-emerald-300/40 dark:border-emerald-700/40 p-4 rounded-squircle space-y-2">
                   <div className="flex justify-between items-center">
                     <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
@@ -6224,8 +6229,8 @@ export const ProfessorView: React.FC = () => {
                 {MONTH_NAMES.map((mName, mIdx) => {
                   const mNum = mIdx + 1;
                   const isCurrentSelection = selectedYear === navYear && selectedMonth === mNum;
-                  const isPast = navYear < 2026 || (navYear === 2026 && mNum < 11);
-                  const isFuture = navYear > 2026 || (navYear === 2026 && mNum > 11);
+                  const isPast = navYear < currentTodayYear || (navYear === currentTodayYear && mNum < currentTodayMonth);
+                  const isFuture = navYear > currentTodayYear || (navYear === currentTodayYear && mNum > currentTodayMonth);
 
                   return (
                     <button
@@ -6234,7 +6239,7 @@ export const ProfessorView: React.FC = () => {
                       onClick={() => {
                         setSelectedYear(navYear);
                         setSelectedMonth(mNum);
-                        const isNowCurrent = (navYear === currentTodayYear && mNum === currentTodayMonth) || (navYear === 2026 && mNum === 11);
+                        const isNowCurrent = navYear === currentTodayYear && mNum === currentTodayMonth;
                         setSelectedDayNumber(isNowCurrent ? currentTodayDay : null);
                         setShowCalendarYearModal(false);
                       }}
@@ -6266,14 +6271,14 @@ export const ProfessorView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedYear(2026);
-                  setSelectedMonth(11);
+                  setSelectedYear(currentTodayYear);
+                  setSelectedMonth(currentTodayMonth);
                   setSelectedDayNumber(currentTodayDay);
                   setShowCalendarYearModal(false);
                 }}
                 className="w-full py-2.5 rounded-full text-xs font-bold bg-slate-100 dark:bg-navy-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-navy-600 transition-colors"
               >
-                Voltar para o Mês Atual (Nov/2026)
+                Voltar para o Mês Atual ({MONTH_NAMES[currentTodayMonth - 1].slice(0, 3)}/{currentTodayYear})
               </button>
             </div>
       </AnimatedModal>
@@ -6446,6 +6451,7 @@ export const ProfessorView: React.FC = () => {
               </button>
             </div>
       </AnimatedModal>
+      </PullToRefresh>
 
       {/* ===================== BARRA DE NAVEGAÇÃO INFERIOR COM SPOTLIGHT PARA ONBOARDING ===================== */}
       <nav

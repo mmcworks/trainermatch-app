@@ -775,6 +775,8 @@ export const isMockProposal = (p: any) => {
   return false;
 };
 
+let syncInFlight: Promise<void> | null = null;
+
 export const useAppStore = create<AppState>()(
   persist(
     (set, get) => ({
@@ -793,11 +795,13 @@ export const useAppStore = create<AppState>()(
       activeGymId: "",
 
       syncWithBackend: async () => {
+        if (syncInFlight) return syncInFlight;
+        syncInFlight = (async () => {
         try {
           // 1. Checa sessão do usuário
           let sessionUser: any = null;
           try {
-            const meRes = await fetch("/api/auth/me");
+            const meRes = await fetch("/api/auth/me", { cache: "no-store" });
             if (meRes.ok) {
               const meData = await meRes.json();
               if (meData.authenticated && meData.user) {
@@ -810,10 +814,10 @@ export const useAppStore = create<AppState>()(
 
           // 2. Busca academias, professores, turnos e propostas do banco
           const [gymsRes, instructorsRes, shiftsRes, proposalsRes] = await Promise.all([
-            fetch("/api/gyms").catch(() => null),
-            fetch("/api/instructors").catch(() => null),
-            fetch("/api/shifts").catch(() => null),
-            fetch("/api/proposals").catch(() => null)
+            fetch("/api/gyms", { cache: "no-store" }).catch(() => null),
+            fetch("/api/instructors", { cache: "no-store" }).catch(() => null),
+            fetch("/api/shifts", { cache: "no-store" }).catch(() => null),
+            fetch("/api/proposals", { cache: "no-store" }).catch(() => null)
           ]);
 
           const rawGyms = gymsRes && gymsRes.ok ? await gymsRes.json() : [];
@@ -852,7 +856,17 @@ export const useAppStore = create<AppState>()(
           if (shiftsRes && shiftsRes.ok) {
             shifts = validFetchedShifts;
             for (const loc of validLocalShifts) {
-              if (!shifts.some((s) => s.id === loc.id)) {
+              const isOptimistic = String(loc.id).startsWith("shift-");
+              const alreadyOnServer = shifts.some(
+                (s) =>
+                  s.id === loc.id ||
+                  (isOptimistic &&
+                    s.gymId === loc.gymId &&
+                    s.date === loc.date &&
+                    s.startTime === loc.startTime &&
+                    s.endTime === loc.endTime)
+              );
+              if (!alreadyOnServer && !isOptimistic) {
                 shifts.push(loc);
               }
             }
@@ -865,7 +879,13 @@ export const useAppStore = create<AppState>()(
           if (proposalsRes && proposalsRes.ok) {
             proposals = validRawProposals;
             for (const loc of validLocalProposals) {
-              if (!proposals.some((p) => p.id === loc.id)) {
+              const isOptimistic = String(loc.id).startsWith("prop-");
+              const alreadyOnServer = proposals.some(
+                (p) =>
+                  p.id === loc.id ||
+                  (isOptimistic && p.shiftId === loc.shiftId && p.instructorId === loc.instructorId)
+              );
+              if (!alreadyOnServer && !isOptimistic) {
                 proposals.push(loc);
               }
             }
@@ -1035,7 +1055,11 @@ export const useAppStore = create<AppState>()(
         } catch (err) {
           console.error("Erro ao sincronizar com backend:", err);
           set({ isLoaded: true });
+        } finally {
+          syncInFlight = null;
         }
+        })();
+        return syncInFlight;
       },
 
   login: async (email, passwordOrRole, maybeRole) => {

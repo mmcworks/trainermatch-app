@@ -15,6 +15,27 @@ export default function Home() {
     syncWithBackend();
   }, [syncWithBackend]);
 
+  // Auto-update: sincronização periódica silenciosa e ao retomar foco/visibilidade
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
+    const handleSync = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        syncWithBackend();
+      }
+    };
+
+    const intervalId = setInterval(handleSync, 10000);
+    window.addEventListener("focus", handleSync);
+    document.addEventListener("visibilitychange", handleSync);
+
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener("focus", handleSync);
+      document.removeEventListener("visibilitychange", handleSync);
+    };
+  }, [isAuthenticated, syncWithBackend]);
+
   if (!isLoaded) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background dark:bg-navy-900">

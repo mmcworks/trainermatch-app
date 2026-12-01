@@ -65,7 +65,7 @@ import {
   CalendarCheck,
   Edit3
 } from "lucide-react";
-import { PricingRules, formatDateDDMMAAAA, formatShiftDateTime, Shift, Instructor, Proposal, canCancelShift, maskPhone, maskCpf, maskCnpj, blockNonNumericKeyDown, isTimeInPastForDate, getTodayDateString, getCurrentWeekMonday } from "@/store/mock-data";
+import { PricingRules, formatDateDDMMAAAA, formatShiftDateTime, Shift, Instructor, Proposal, canCancelShift, maskPhone, maskCpf, maskCnpj, blockNonNumericKeyDown, isTimeInPastForDate, getTodayDateString, getCurrentMonthString, getCurrentWeekMonday } from "@/store/mock-data";
 import {
   getRecommendedInstructorsForShift,
   calculateSuggestedRate,
@@ -79,6 +79,7 @@ import { CancelShiftModal } from "@/components/cancel-shift-modal";
 import { HorizontalBars } from "@/components/horizontal-bars";
 import { TimeStepperInput } from "@/components/time-stepper-input";
 import { cropAndCompressImage } from "@/lib/image-utils";
+import { PullToRefresh } from "@/components/pull-to-refresh";
 
 
 export const AcademiaView: React.FC = () => {
@@ -109,6 +110,7 @@ export const AcademiaView: React.FC = () => {
     isMockDataEnabled,
     toggleMockData,
     clearMockData,
+    syncWithBackend,
     userName,
     userEmail,
     logout,
@@ -239,8 +241,10 @@ export const AcademiaView: React.FC = () => {
   const [recommendationSortBy, setRecommendationSortBy] = useState<"horarios" | "valores" | "avaliacao">("horarios");
 
   // Filtros da Agenda Completa e Histórico de Meses
-  const [selectedAgendaMonth, setSelectedAgendaMonth] = useState<string>("2026-11");
+  const [selectedAgendaMonth, setSelectedAgendaMonth] = useState<string>(() => getCurrentMonthString());
   const [historyViewTab, setHistoryViewTab] = useState<"calendario" | "relatorio">("calendario");
+  const [allShiftsTimeScope, setAllShiftsTimeScope] = useState<"proximos" | "historico" | "todos">("proximos");
+  const [selectedProposalDetail, setSelectedProposalDetail] = useState<Proposal | null>(null);
 
   const handlePrevMonth = () => {
     const [y, m] = selectedAgendaMonth.split("-").map(Number);
@@ -307,6 +311,12 @@ export const AcademiaView: React.FC = () => {
     setHighlightedShiftId(shiftId);
     const targetShift = gymShifts.find((s) => s.id === shiftId);
     if (targetShift) {
+      const todayStr = getTodayDateString();
+      if (targetShift.date < todayStr && allShiftsTimeScope === "proximos") {
+        setAllShiftsTimeScope("historico");
+      } else if (targetShift.date >= todayStr && allShiftsTimeScope === "historico") {
+        setAllShiftsTimeScope("proximos");
+      }
       if (allShiftsDate !== "todas" && allShiftsDate !== targetShift.date) {
         setAllShiftsDate("todas");
       }
@@ -903,6 +913,7 @@ export const AcademiaView: React.FC = () => {
         </header>
 
         {/* Conteúdo da Aba Selecionada (Mobile) */}
+        <PullToRefresh onRefresh={syncWithBackend} className="flex-1">
         <div className="flex-1 p-4 pb-28 space-y-4 animate-fade-in">
 
             {/* BANNER DE DESTAQUE: PROFESSOR INICIOU AULA (MOBILE) */}
@@ -1095,11 +1106,8 @@ export const AcademiaView: React.FC = () => {
 
                       // Identifica os dias da semana atual do mês vigente
                       const isCurrentMonth =
-                        (y === today.getFullYear() && m === today.getMonth() + 1) ||
-                        (y === 2026 && m === 11);
-                      const refTodayDay = isCurrentMonth
-                        ? (y === today.getFullYear() && m === today.getMonth() + 1 ? today.getDate() : 11)
-                        : null;
+                        y === today.getFullYear() && m === today.getMonth() + 1;
+                      const refTodayDay = isCurrentMonth ? today.getDate() : null;
 
                       return Array.from({ length: daysInMonth }, (_, i) => {
                         const dayNum = i + 1;
@@ -2521,6 +2529,7 @@ export const AcademiaView: React.FC = () => {
             )}
 
           </div>
+        </PullToRefresh>
 
           {/* Bottom Bar Mobile Fixa (Somente Celular: < 768px) */}
           <nav
@@ -2978,7 +2987,7 @@ export const AcademiaView: React.FC = () => {
                     <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400">
                       <span className="w-2 h-2 rounded-full bg-amber-500" /> Em Aberto
                     </span>
-                    {selectedAgendaMonth < "2026-11" && (
+                    {selectedAgendaMonth < getCurrentMonthString() && (
                       <span className="flex items-center gap-1 text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800/60 font-extrabold text-[10px]">
                         <CheckCheck size={11} className="text-emerald-600" /> Realizadas
                       </span>
@@ -3007,14 +3016,38 @@ export const AcademiaView: React.FC = () => {
                       aria-label="Selecionar Mês da Agenda"
                       className="pl-9 pr-8 py-2 rounded-xl text-xs font-bold bg-slate-50 dark:bg-navy-900 text-navy-900 dark:text-white border border-slate-200 dark:border-slate-700 shadow-xs outline-none focus:ring-2 focus:ring-primary cursor-pointer hover:border-primary/50 transition-all appearance-none"
                     >
-                      <option value="2026-08">Agosto 2026</option>
-                      <option value="2026-09">Setembro 2026 (Realizadas)</option>
-                      <option value="2026-10">Outubro 2026 (Realizadas)</option>
-                      <option value="2026-11">Novembro 2026 (Atual)</option>
-                      <option value="2026-12">Dezembro 2026</option>
-                      <option value="2027-01">Janeiro 2027</option>
-                      <option value="2027-02">Fevereiro 2027</option>
-                      <option value="2027-03">Março 2027</option>
+                      {(() => {
+                        const now = new Date();
+                        const curMonthStr = getCurrentMonthString();
+                        const monthNames = [
+                          "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+                          "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
+                        ];
+                        const optionKeys = new Set<string>();
+                        for (let offset = -4; offset <= 4; offset++) {
+                          const d = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+                          optionKeys.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
+                        }
+                        optionKeys.add(selectedAgendaMonth);
+                        return Array.from(optionKeys)
+                          .sort()
+                          .map((key) => {
+                            const [yStr, mStr] = key.split("-");
+                            const y = Number(yStr);
+                            const m = Number(mStr);
+                            const suffix =
+                              key < curMonthStr
+                                ? " (Realizadas)"
+                                : key === curMonthStr
+                                ? " (Atual)"
+                                : "";
+                            return (
+                              <option key={key} value={key}>
+                                {monthNames[m - 1]} {y}{suffix}
+                              </option>
+                            );
+                          });
+                      })()}
                     </select>
                     <div className="absolute right-2.5 pointer-events-none text-slate-400">
                       <ChevronRight size={13} className="rotate-90" />
@@ -3048,7 +3081,7 @@ export const AcademiaView: React.FC = () => {
                   "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
                 ];
                 const displayMonthName = monthNamesPt[calMonth - 1] || "Mês";
-                const isPastClosedMonth = selectedAgendaMonth < "2026-11";
+                const isPastClosedMonth = selectedAgendaMonth < getCurrentMonthString();
 
                 const currentMonthShifts = shifts.filter(
                   (s) => s.gymId === activeGymId && s.date.startsWith(selectedAgendaMonth)
@@ -3056,11 +3089,8 @@ export const AcademiaView: React.FC = () => {
 
                 const todaySystem = new Date();
                 const isCurrentMonthActive =
-                  (calYear === todaySystem.getFullYear() && calMonth === todaySystem.getMonth() + 1) ||
-                  (calYear === 2026 && calMonth === 11);
-                const refTodayDay = isCurrentMonthActive
-                  ? (calYear === todaySystem.getFullYear() && calMonth === todaySystem.getMonth() + 1 ? todaySystem.getDate() : 11)
-                  : null;
+                  calYear === todaySystem.getFullYear() && calMonth === todaySystem.getMonth() + 1;
+                const refTodayDay = isCurrentMonthActive ? todaySystem.getDate() : null;
 
 
 
@@ -3343,16 +3373,28 @@ export const AcademiaView: React.FC = () => {
                                         <span className={`text-xs font-black ${isToday ? "text-primary" : "text-navy-900 dark:text-white"}`}>
                                           {dayNumber < 10 ? `0${dayNumber}` : dayNumber}
                                         </span>
-                                        <button
-                                          onClick={() => {
-                                            setNewDate(dateStr);
-                                            setShowNewShiftModal(true);
-                                          }}
-                                          className="text-slate-300 hover:text-primary p-0.5 text-xs font-bold"
-                                          title="Cadastrar horário para este dia"
-                                        >
-                                          +
-                                        </button>
+                                        <div className="flex items-center gap-1">
+                                          {dayShifts.length > 0 && (
+                                            <button
+                                              type="button"
+                                              onClick={() => setSelectedDayShiftsModal({ date: dateStr, dayNumber, shifts: dayShifts })}
+                                              className="text-slate-400 hover:text-primary p-0.5 transition-colors"
+                                              title={`Ver detalhes dos ${dayShifts.length} horários deste dia`}
+                                            >
+                                              <Eye size={12} />
+                                            </button>
+                                          )}
+                                          <button
+                                            onClick={() => {
+                                              setNewDate(dateStr);
+                                              setShowNewShiftModal(true);
+                                            }}
+                                            className="text-slate-300 hover:text-primary p-0.5 text-xs font-bold"
+                                            title="Cadastrar horário para este dia"
+                                          >
+                                            +
+                                          </button>
+                                        </div>
                                       </div>
 
                                       {/* Lista de Aulas no Dia (máximo 2 visíveis diretamente) */}
@@ -3735,25 +3777,36 @@ export const AcademiaView: React.FC = () => {
               {(() => {
                 const uniqueModalities = Array.from(new Set(gymShifts.map((s) => s.modality)));
                 const todayStr = getTodayDateString();
-                const uniqueDates = Array.from(new Set(gymShifts.filter((s) => s.date >= todayStr).map((s) => s.date))).sort();
-
-                const filteredAllShifts = gymShifts.filter((shift) => {
-                  if (allShiftsDate === "todas") {
-                    if (shift.date < todayStr) return false;
-                  } else if (shift.date !== allShiftsDate) {
-                    return false;
-                  }
-                  if (allShiftsModality !== "todas" && shift.modality !== allShiftsModality) {
-                    return false;
-                  }
-                  if (allShiftsPeriod !== "todos") {
-                    const [h] = shift.startTime.split(":").map(Number);
-                    if (allShiftsPeriod === "manha" && h >= 12) return false;
-                    if (allShiftsPeriod === "tarde" && (h < 12 || h >= 18)) return false;
-                    if (allShiftsPeriod === "noite" && h < 18) return false;
-                  }
+                const scopedShifts = gymShifts.filter((s) => {
+                  if (allShiftsTimeScope === "proximos") return s.date >= todayStr;
+                  if (allShiftsTimeScope === "historico") return s.date < todayStr;
                   return true;
                 });
+                const uniqueDates = Array.from(new Set(scopedShifts.map((s) => s.date))).sort((a, b) =>
+                  allShiftsTimeScope === "historico" ? b.localeCompare(a) : a.localeCompare(b)
+                );
+
+                const filteredAllShifts = scopedShifts
+                  .filter((shift) => {
+                    if (allShiftsDate !== "todas" && shift.date !== allShiftsDate) {
+                      return false;
+                    }
+                    if (allShiftsModality !== "todas" && shift.modality !== allShiftsModality) {
+                      return false;
+                    }
+                    if (allShiftsPeriod !== "todos") {
+                      const [h] = shift.startTime.split(":").map(Number);
+                      if (allShiftsPeriod === "manha" && h >= 12) return false;
+                      if (allShiftsPeriod === "tarde" && (h < 12 || h >= 18)) return false;
+                      if (allShiftsPeriod === "noite" && h < 18) return false;
+                    }
+                    return true;
+                  })
+                  .sort((a, b) =>
+                    allShiftsTimeScope === "historico"
+                      ? b.date.localeCompare(a.date) || b.startTime.localeCompare(a.startTime)
+                      : a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime)
+                  );
 
                 return (
                   <div className="bg-card dark:bg-navy-800 rounded-squircle p-6 shadow-soft border border-slate-100 dark:border-slate-800 space-y-5">
@@ -3813,8 +3866,34 @@ export const AcademiaView: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Filtros por Turno, Data e Modalidade */}
+                    {/* Filtros por Período, Turno, Data e Modalidade */}
                     <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-slate-50 dark:bg-navy-900/60 border border-slate-100 dark:border-slate-700/60 text-xs">
+                      {/* Seletor de Período: Próximos vs Histórico (Datas Anteriores) vs Todos */}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-muted dark:text-slate-400 text-[11px] mr-1">Período:</span>
+                        {[
+                          { id: "proximos", label: "Próximos (Hoje+)" },
+                          { id: "historico", label: "Histórico (Datas Anteriores)" },
+                          { id: "todos", label: "Todos" }
+                        ].map((scope) => (
+                          <button
+                            key={scope.id}
+                            type="button"
+                            onClick={() => {
+                              setAllShiftsTimeScope(scope.id as any);
+                              setAllShiftsDate("todas");
+                            }}
+                            className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
+                              allShiftsTimeScope === scope.id
+                                ? "bg-primary text-white shadow-xs"
+                                : "bg-white dark:bg-navy-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 border border-slate-200 dark:border-slate-700"
+                            }`}
+                          >
+                            {scope.label}
+                          </button>
+                        ))}
+                      </div>
+
                       {/* Filtro por Turno (Manhã, Tarde, Noite) */}
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-bold text-muted dark:text-slate-400 text-[11px] mr-1">Turno:</span>
@@ -4436,7 +4515,7 @@ export const AcademiaView: React.FC = () => {
 
                           {/* Grid de Cards do Mês */}
                           {!isCollapsed && (
-                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-start">
                               {mProposals.map((prop) => {
                                 const inst = instructors.find((i) => i.id === prop.instructorId);
                                 const shift = shifts.find((s) => s.id === prop.shiftId);
@@ -4557,106 +4636,24 @@ export const AcademiaView: React.FC = () => {
                                     )}
 
                                     {prop.status === "aceita" && (
-                                      <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-700/60">
-                                        <div className="bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 rounded-xl p-3.5 space-y-2.5 text-xs">
-                                          <div className="flex justify-between items-center pb-2 border-b border-emerald-200/60 dark:border-emerald-800/40">
-                                            <span className="font-extrabold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5 text-xs">
-                                              <ShieldCheck size={14} className="text-emerald-600" /> Contatos Liberados
-                                            </span>
-                                            <span className="text-[10px] bg-emerald-100 dark:bg-emerald-900 text-emerald-800 dark:text-emerald-200 font-extrabold px-2 py-0.5 rounded-full">
-                                              CREF Ativo
-                                            </span>
-                                          </div>
-
-                                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-700 dark:text-slate-300">
-                                            <div className="flex items-center gap-2">
-                                              <Phone size={13} className="text-primary flex-shrink-0" />
-                                              <span className="font-semibold">{inst?.phone || "(27) 99933-8822"}</span>
-                                            </div>
-                                            <div className="flex items-center gap-2">
-                                              <Mail size={13} className="text-primary flex-shrink-0" />
-                                              <span className="truncate">{inst?.email || "contato@professor.com"}</span>
-                                            </div>
-                                          </div>
-
-                                          {/* Chave Pix do Professor */}
-                                          <div className="bg-white dark:bg-navy-900 p-2.5 rounded-lg border border-emerald-100 dark:border-navy-700 flex items-center justify-between gap-2">
-                                            <div className="min-w-0">
-                                              <span className="text-[10px] text-muted dark:text-slate-400 block font-bold">Chave Pix para Acerto:</span>
-                                              <span className="font-mono font-bold text-navy-900 dark:text-white truncate block text-[11px]">
-                                                {inst?.pixKey || inst?.email || "lucas.ferreira.ef@gmail.com"}
-                                              </span>
-                                            </div>
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                if (typeof navigator !== "undefined" && navigator.clipboard) {
-                                                  navigator.clipboard.writeText(inst?.pixKey || inst?.email || "");
-                                                }
-                                                setCopiedPixKey(inst?.id || "copied");
-                                                setTimeout(() => setCopiedPixKey(null), 3000);
-                                              }}
-                                              className="px-2.5 py-1 rounded bg-slate-100 dark:bg-navy-800 hover:bg-slate-200 text-[10px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1 transition-colors"
-                                            >
-                                              {copiedPixKey === inst?.id ? (
-                                                <>
-                                                  <Check size={11} className="text-emerald-500" />
-                                                  <span className="text-emerald-600">Copiado!</span>
-                                                </>
-                                              ) : (
-                                                <>
-                                                  <Copy size={11} />
-                                                  <span>Copiar Pix</span>
-                                                </>
-                                              )}
-                                            </button>
-                                          </div>
-
-                                          {/* Ações: WhatsApp direto e Confirmação de Presença */}
-                                          <div className="flex flex-wrap gap-2 pt-1">
-                                            <a
-                                              href={`https://wa.me/55${(inst?.phone || "").replace(/\D/g, "")}?text=Olá%20${encodeURIComponent(inst?.name || "Professor")},%20sua%20aula%20foi%20confirmada%20na%20${encodeURIComponent(currentGym.name)}!`}
-                                              target="_blank"
-                                              rel="noopener noreferrer"
-                                              className="flex-1 min-w-[120px] py-2 px-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] flex items-center justify-center gap-1.5 shadow-xs transition-all"
-                                            >
-                                              <MessageSquare size={13} />
-                                              <span>Abrir WhatsApp</span>
-                                            </a>
-
-                                            {shift && shift.status === "confirmado" && (
-                                              <button
-                                                type="button"
-                                                onClick={() => handleValidateAttendance(shift.id, inst?.name)}
-                                                className="flex-1 min-w-[140px] py-2 px-3 rounded-full bg-navy-900 hover:bg-navy-800 dark:bg-primary dark:hover:bg-primary-hover text-white font-extrabold text-[11px] flex items-center justify-center gap-1.5 shadow-xs transition-all"
-                                              >
-                                                <CheckCheck size={13} />
-                                                <span>{shift.instructorCheckInAt ? `Validar Presença (${shift.instructorCheckInAt})` : "Confirmar Presença"}</span>
-                                              </button>
-                                            )}
-
-                                            {shift && shift.status === "realizada" && (
-                                              <>
-                                                <div className="w-full py-1.5 px-3 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-extrabold text-[11px] flex items-center justify-center gap-1.5">
-                                                  <CheckCheck size={13} className="text-emerald-600" />
-                                                  <span>Presença Validada · {shift.instructorReviewedByGym ? "Avaliado ★" : "Pendente Avaliação"}</span>
-                                                </div>
-                                                {!shift.instructorReviewedByGym && (
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                      if (inst) setReviewShift({ shift, instructor: inst });
-                                                    }}
-                                                    className="w-full py-2 px-3 rounded-full bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-[11px] flex items-center justify-center gap-1.5 shadow-xs transition-all mt-1"
-                                                  >
-                                                    <Star size={13} strokeWidth={1.5} />
-                                                    <span>Avaliar Professor</span>
-                                                  </button>
-                                                )}
-                                              </>
-                                            )}
-                                          </div>
+                                      <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-700/60">
+                                        <div className="flex items-center justify-between bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 rounded-xl px-3 py-2 text-xs">
+                                          <span className="font-extrabold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                                            <ShieldCheck size={14} className="text-emerald-600" /> Contatos Liberados
+                                          </span>
+                                          <span className="text-[10px] bg-emerald-100 dark:bg-emerald-900 text-emerald-800 dark:text-emerald-200 font-extrabold px-2 py-0.5 rounded-full">
+                                            CREF Ativo
+                                          </span>
                                         </div>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => setSelectedProposalDetail(prop)}
+                                          className="w-full py-2.5 px-3 rounded-full bg-primary hover:bg-primary-hover text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95"
+                                        >
+                                          <Eye size={14} />
+                                          <span>Ver Contatos e Ações</span>
+                                        </button>
                                       </div>
                                     )}
                                   </div>
@@ -6103,18 +6100,27 @@ export const AcademiaView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => {
-                            setGridStartDate("2026-11-06");
-                            setGridEndDate("2026-11-30");
+                            const now = new Date();
+                            const y = now.getFullYear();
+                            const m = now.getMonth() + 1;
+                            const lastDay = new Date(y, m, 0).getDate();
+                            setGridStartDate(getTodayDateString());
+                            setGridEndDate(`${y}-${String(m).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`);
                           }}
                           className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-primary hover:text-primary transition-all"
                         >
-                          Fim de Novembro
+                          Fim do Mês
                         </button>
                         <button
                           type="button"
                           onClick={() => {
-                            setGridStartDate("2026-11-06");
-                            setGridEndDate("2026-11-20");
+                            const now = new Date();
+                            const twoWeeks = new Date(now);
+                            twoWeeks.setDate(now.getDate() + 14);
+                            setGridStartDate(getTodayDateString());
+                            setGridEndDate(
+                              `${twoWeeks.getFullYear()}-${String(twoWeeks.getMonth() + 1).padStart(2, "0")}-${String(twoWeeks.getDate()).padStart(2, "0")}`
+                            );
                           }}
                           className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-primary hover:text-primary transition-all"
                         >
@@ -6281,10 +6287,11 @@ export const AcademiaView: React.FC = () => {
           const modalityToUse = hireModality === "Outra" ? (hireCustomModality.trim() || "Musculação") : hireModality;
 
           // Lógica de cálculo dos dias do mês para deslize horizontal no modal de contratação
+          const nowRef = new Date();
           const hireParts = (hireDate || "").split("-").map(Number);
-          const hireYear = hireParts[0] || 2026;
-          const hireMonth = hireParts[1] || 11;
-          const hireDay = hireParts[2] || 11;
+          const hireYear = hireParts[0] || nowRef.getFullYear();
+          const hireMonth = hireParts[1] || (nowRef.getMonth() + 1);
+          const hireDay = hireParts[2] || nowRef.getDate();
           const daysInHireMonth = new Date(hireYear, hireMonth, 0).getDate();
 
           const weekdayShort = ["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"];
@@ -8048,6 +8055,177 @@ export const AcademiaView: React.FC = () => {
           await cancelShift(shiftToCancel.id, "academia", reason, currentGym.name || "Academia");
         }}
       />
+
+      {/* ===================== MODAL DE DETALHAMENTO DA PROPOSTA ACEITA ===================== */}
+      <AnimatedModal
+        isOpen={Boolean(selectedProposalDetail)}
+        onClose={() => setSelectedProposalDetail(null)}
+        ariaLabel="Detalhes da Contratação"
+        maxWidth="max-w-md"
+        className="p-5 space-y-4"
+      >
+        {selectedProposalDetail && (() => {
+          const prop = selectedProposalDetail;
+          const inst = instructors.find((i) => i.id === prop.instructorId);
+          const shift = shifts.find((s) => s.id === prop.shiftId);
+
+          return (
+            <div className="space-y-4">
+              <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-700">
+                <div>
+                  <span className="text-[10px] text-primary font-extrabold uppercase tracking-wider block">
+                    {shift?.modality || "Aula"} · {formatDateDDMMAAAA(shift?.date || "")}
+                  </span>
+                  <h3 className="text-base font-black text-navy-900 dark:text-white">
+                    {shift?.title || "Turno Contratado"}
+                  </h3>
+                  <span className="text-xs text-muted dark:text-slate-400">
+                    {shift?.startTime} – {shift?.endTime} · R$ {prop.proposedRate || shift?.rate || shift?.maxRate || 45}/h fixo
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedProposalDetail(null)}
+                  className="p-1.5 rounded-full text-slate-400 hover:text-navy-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-navy-700 transition-colors"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              {/* Professor */}
+              <div
+                onClick={() => {
+                  if (inst) {
+                    setSelectedProposalDetail(null);
+                    setInstructorDetailModal(inst);
+                  }
+                }}
+                className="p-3 bg-slate-50 dark:bg-navy-900/60 hover:bg-slate-100 dark:hover:bg-navy-900 rounded-xl flex items-center gap-3 border border-slate-100 dark:border-slate-700 cursor-pointer transition-colors"
+              >
+                <div className="w-11 h-11 rounded-full overflow-hidden bg-slate-200 dark:bg-navy-700 shrink-0 flex items-center justify-center">
+                  {inst?.avatar ? (
+                    <img src={inst.avatar} alt={inst.name} className="w-full h-full object-cover" />
+                  ) : (
+                    <User size={22} className="text-primary" />
+                  )}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h4 className="text-xs font-bold text-navy-900 dark:text-white truncate">{inst?.name || "Professor"}</h4>
+                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold block">
+                    CREF {inst?.cref} (Ativo)
+                  </span>
+                </div>
+                <ChevronRight size={15} className="text-slate-400 shrink-0" />
+              </div>
+
+              {/* Contatos Liberados */}
+              <div className="bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 rounded-2xl p-4 space-y-3 text-xs">
+                <div className="flex justify-between items-center pb-2 border-b border-emerald-200/60 dark:border-emerald-800/40">
+                  <span className="font-extrabold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                    <ShieldCheck size={15} className="text-emerald-600" /> Contatos Liberados
+                  </span>
+                  <span className="text-[10px] bg-emerald-100 dark:bg-emerald-900 text-emerald-800 dark:text-emerald-200 font-extrabold px-2 py-0.5 rounded-full">
+                    CREF Ativo
+                  </span>
+                </div>
+
+                <div className="space-y-2 text-slate-700 dark:text-slate-300">
+                  <div className="flex items-center gap-2">
+                    <Phone size={13} className="text-primary flex-shrink-0" />
+                    <span className="font-semibold">{inst?.phone || "(27) 99933-8822"}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Mail size={13} className="text-primary flex-shrink-0" />
+                    <span className="truncate">{inst?.email || "contato@professor.com"}</span>
+                  </div>
+                </div>
+
+                <div className="bg-white dark:bg-navy-900 p-2.5 rounded-xl border border-emerald-100 dark:border-navy-700 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="text-[10px] text-muted dark:text-slate-400 block font-bold">Chave Pix para Acerto:</span>
+                    <span className="font-mono font-bold text-navy-900 dark:text-white truncate block text-[11px]">
+                      {inst?.pixKey || inst?.email || ""}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (typeof navigator !== "undefined" && navigator.clipboard) {
+                        navigator.clipboard.writeText(inst?.pixKey || inst?.email || "");
+                      }
+                      setCopiedPixKey(inst?.id || "copied");
+                      setTimeout(() => setCopiedPixKey(null), 3000);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-navy-800 hover:bg-slate-200 text-[10px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1 transition-colors shrink-0"
+                  >
+                    {copiedPixKey === inst?.id ? (
+                      <>
+                        <Check size={11} className="text-emerald-500" />
+                        <span className="text-emerald-600">Copiado!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={11} />
+                        <span>Copiar Pix</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <a
+                    href={`https://wa.me/55${(inst?.phone || "").replace(/\D/g, "")}?text=Olá%20${encodeURIComponent(inst?.name || "Professor")},%20sua%20aula%20foi%20confirmada%20na%20${encodeURIComponent(currentGym.name)}!`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 min-w-[130px] py-2.5 px-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all"
+                  >
+                    <MessageSquare size={14} />
+                    <span>Abrir WhatsApp</span>
+                  </a>
+
+                  {shift && shift.status === "confirmado" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleValidateAttendance(shift.id, inst?.name);
+                        setSelectedProposalDetail(null);
+                      }}
+                      className="flex-1 min-w-[140px] py-2.5 px-3 rounded-full bg-navy-900 hover:bg-navy-800 dark:bg-primary dark:hover:bg-primary-hover text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all"
+                    >
+                      <CheckCheck size={14} />
+                      <span>{shift.instructorCheckInAt ? `Validar Presença (${shift.instructorCheckInAt})` : "Confirmar Presença"}</span>
+                    </button>
+                  )}
+
+                  {shift && shift.status === "realizada" && (
+                    <div className="w-full space-y-2">
+                      <div className="w-full py-2 px-3 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-extrabold text-xs flex items-center justify-center gap-1.5">
+                        <CheckCheck size={14} className="text-emerald-600" />
+                        <span>Presença Validada · {shift.instructorReviewedByGym ? "Avaliado ★" : "Pendente Avaliação"}</span>
+                      </div>
+                      {!shift.instructorReviewedByGym && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (inst) {
+                              setSelectedProposalDetail(null);
+                              setReviewShift({ shift, instructor: inst });
+                            }
+                          }}
+                          className="w-full py-2.5 px-3 rounded-full bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all"
+                        >
+                          <Star size={14} strokeWidth={1.5} />
+                          <span>Avaliar Professor</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+      </AnimatedModal>
 
       {/* ===================== MODAL DE CONFIRMAÇÃO DE ACEITE DE PROPOSTA ===================== */}
       <AnimatedModal

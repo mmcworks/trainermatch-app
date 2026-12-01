@@ -454,6 +454,13 @@ export function getTodayDateString(): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
+export function getCurrentMonthString(): string {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  return `${yyyy}-${mm}`;
+}
+
 export function getCurrentWeekMonday(baseDateStr?: string): string {
   const todayStr = baseDateStr || getTodayDateString();
   const [y, m, d] = todayStr.split("-").map(Number);
