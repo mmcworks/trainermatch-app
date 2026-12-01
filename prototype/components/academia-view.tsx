@@ -65,7 +65,7 @@ import {
   CalendarCheck,
   Edit3
 } from "lucide-react";
-import { PricingRules, formatDateDDMMAAAA, formatShiftDateTime, Shift, Instructor, Proposal, canCancelShift, maskPhone, maskCpf, maskCnpj, blockNonNumericKeyDown, isTimeInPastForDate, getTodayDateString, getCurrentMonthString, getCurrentWeekMonday } from "@/store/mock-data";
+import { PricingRules, formatDateDDMMAAAA, formatShiftDateTime, Shift, Instructor, Proposal, canCancelShift, canEditReview, maskPhone, maskCpf, maskCnpj, blockNonNumericKeyDown, isTimeInPastForDate, getTodayDateString, getCurrentMonthString, getCurrentWeekMonday } from "@/store/mock-data";
 import {
   getRecommendedInstructorsForShift,
   calculateSuggestedRate,
@@ -1766,12 +1766,27 @@ export const AcademiaView: React.FC = () => {
                                   </button>
                                 )}
                                 {shift && shift.status === "realizada" && (
-                                  shift.instructorReviewedByGym ? (
-                                    <div className="flex-1 py-1.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-extrabold text-[10px] flex items-center justify-center gap-1">
-                                      <CheckCheck size={12} className="text-emerald-600" />
-                                      <span>Validada · Avaliado ★</span>
-                                    </div>
-                                  ) : (
+                                  shift.instructorReviewedByGym ? (() => {
+                                    const editInfo = canEditReview(shift.instructorReviewedByGym, shift.instructorReviewedAt);
+                                    return (
+                                      <div className="flex-1 flex items-center gap-1">
+                                        <div className="flex-1 py-1.5 px-2 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-extrabold text-[10px] flex items-center justify-center gap-1">
+                                          <CheckCheck size={12} className="text-emerald-600" />
+                                          <span>Validada · Avaliado ★</span>
+                                        </div>
+                                        {editInfo.canEdit && (
+                                          <button
+                                            type="button"
+                                            onClick={() => setReviewShift({ shift, instructor })}
+                                            className="py-1.5 px-2.5 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-navy-800 dark:hover:bg-navy-700 text-navy-900 dark:text-white font-bold text-[10px] transition-colors shrink-0"
+                                            title={`Editável por mais ${editInfo.daysLeft} ${editInfo.daysLeft === 1 ? "dia" : "dias"}`}
+                                          >
+                                            Editar
+                                          </button>
+                                        )}
+                                      </div>
+                                    );
+                                  })() : (
                                     <button
                                       type="button"
                                       onClick={() => setReviewShift({ shift, instructor })}
@@ -4157,12 +4172,35 @@ export const AcademiaView: React.FC = () => {
                                     )}
 
                                     {shift.status === "realizada" && (
-                                      shift.instructorReviewedByGym ? (
-                                        <div className="w-full py-1.5 px-3 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-extrabold text-[11px] flex items-center justify-center gap-1.5">
-                                          <CheckCheck size={13} className="text-emerald-600" />
-                                          <span>Presença Validada · Avaliado ★</span>
-                                        </div>
-                                      ) : (
+                                      shift.instructorReviewedByGym ? (() => {
+                                        const editInfo = canEditReview(shift.instructorReviewedByGym, shift.instructorReviewedAt);
+                                        return (
+                                          <div className="space-y-1.5">
+                                            <div className="w-full py-1.5 px-3 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-extrabold text-[11px] flex items-center justify-center gap-1.5">
+                                              <CheckCheck size={13} className="text-emerald-600" />
+                                              <span>
+                                                Presença Validada · Avaliado {shift.instructorReview?.rating ? `${shift.instructorReview.rating.toFixed(1)} ★` : "★"}
+                                              </span>
+                                            </div>
+                                            {editInfo.canEdit ? (
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  if (confirmedInst) setReviewShift({ shift, instructor: confirmedInst });
+                                                }}
+                                                className="w-full py-1.5 px-3 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-navy-800 dark:hover:bg-navy-700 text-navy-900 dark:text-white font-bold text-[11px] flex items-center justify-center gap-1.5 transition-all"
+                                              >
+                                                <Edit3 size={12} />
+                                                <span>Editar Avaliação (restam {editInfo.daysLeft}d)</span>
+                                              </button>
+                                            ) : (
+                                              <p className="text-[10px] text-center text-muted dark:text-slate-400">
+                                                Avaliação finalizada (prazo de edição encerrado)
+                                              </p>
+                                            )}
+                                          </div>
+                                        );
+                                      })() : (
                                         <button
                                           type="button"
                                           onClick={() => {
@@ -8025,6 +8063,8 @@ export const AcademiaView: React.FC = () => {
           targetAvatarOrLogo={reviewShift.instructor.avatar}
           shiftTitle={reviewShift.shift.title}
           shiftDateFormatted={reviewShift.shift.dateFormatted || reviewShift.shift.date}
+          isEditing={Boolean(reviewShift.shift.instructorReviewedByGym)}
+          initialData={reviewShift.shift.instructorReview}
           onSubmit={(data) => {
             submitInstructorReview(
               reviewShift.shift.id,
@@ -8197,29 +8237,54 @@ export const AcademiaView: React.FC = () => {
                     </button>
                   )}
 
-                  {shift && shift.status === "realizada" && (
-                    <div className="w-full space-y-2">
-                      <div className="w-full py-2 px-3 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-extrabold text-xs flex items-center justify-center gap-1.5">
-                        <CheckCheck size={14} className="text-emerald-600" />
-                        <span>Presença Validada · {shift.instructorReviewedByGym ? "Avaliado ★" : "Pendente Avaliação"}</span>
+                  {shift && shift.status === "realizada" && (() => {
+                    const editInfo = canEditReview(shift.instructorReviewedByGym, shift.instructorReviewedAt);
+                    return (
+                      <div className="w-full space-y-2">
+                        <div className="w-full py-2 px-3 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-extrabold text-xs flex items-center justify-center gap-1.5">
+                          <CheckCheck size={14} className="text-emerald-600" />
+                          <span>
+                            Presença Validada · {shift.instructorReviewedByGym
+                              ? `Avaliado ${shift.instructorReview?.rating ? `${shift.instructorReview.rating.toFixed(1)} ★` : "★"}`
+                              : "Pendente Avaliação"}
+                          </span>
+                        </div>
+                        {!shift.instructorReviewedByGym ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (inst) {
+                                setSelectedProposalDetail(null);
+                                setReviewShift({ shift, instructor: inst });
+                              }
+                            }}
+                            className="w-full py-2.5 px-3 rounded-full bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all"
+                          >
+                            <Star size={14} strokeWidth={1.5} />
+                            <span>Avaliar Professor</span>
+                          </button>
+                        ) : editInfo.canEdit ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (inst) {
+                                setSelectedProposalDetail(null);
+                                setReviewShift({ shift, instructor: inst });
+                              }
+                            }}
+                            className="w-full py-2 px-3 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-navy-800 dark:hover:bg-navy-700 text-navy-900 dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all"
+                          >
+                            <Edit3 size={13} />
+                            <span>Editar Avaliação (restam {editInfo.daysLeft}d)</span>
+                          </button>
+                        ) : (
+                          <p className="text-[11px] text-center text-muted dark:text-slate-400">
+                            Avaliação finalizada (prazo de 7 dias para edição encerrado)
+                          </p>
+                        )}
                       </div>
-                      {!shift.instructorReviewedByGym && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (inst) {
-                              setSelectedProposalDetail(null);
-                              setReviewShift({ shift, instructor: inst });
-                            }
-                          }}
-                          className="w-full py-2.5 px-3 rounded-full bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all"
-                        >
-                          <Star size={14} strokeWidth={1.5} />
-                          <span>Avaliar Professor</span>
-                        </button>
-                      )}
-                    </div>
-                  )}
+                    );
+                  })()}
                 </div>
               </div>
             </div>

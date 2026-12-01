@@ -56,10 +56,12 @@ import {
   PricingRules,
   CriteriaBreakdown,
   GymCriteriaBreakdown,
+  StoredShiftReview,
   MOCK_GYMS,
   MOCK_INSTRUCTORS,
   formatDateDDMMAAAA,
   canCancelShift,
+  canEditReview,
   WorkExperience,
   getTodayDateString
 } from "./mock-data";
@@ -777,6 +779,39 @@ export const isMockProposal = (p: any) => {
 
 let syncInFlight: Promise<void> | null = null;
 
+const SHIFT_REVIEWS_STORAGE_KEY = "trainermatch_shift_reviews";
+
+type ShiftReviewsMap = Record<string, {
+  instructorReview?: StoredShiftReview;
+  gymReview?: StoredShiftReview;
+}>;
+
+function loadShiftReviewsMap(): ShiftReviewsMap {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = localStorage.getItem(SHIFT_REVIEWS_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveShiftReviewToStorage(
+  shiftId: string,
+  side: "instructorReview" | "gymReview",
+  review: StoredShiftReview
+) {
+  if (typeof window === "undefined") return;
+  try {
+    const map = loadShiftReviewsMap();
+    map[shiftId] = {
+      ...(map[shiftId] || {}),
+      [side]: review
+    };
+    localStorage.setItem(SHIFT_REVIEWS_STORAGE_KEY, JSON.stringify(map));
+  } catch {}
+}
+
 export const useAppStore = create<AppState>()(
   persist(
     (set, get) => ({
@@ -829,16 +864,35 @@ export const useAppStore = create<AppState>()(
           const localGyms = get().gyms || [];
           const localShifts = get().shifts || [];
           const localProposals = get().proposals || [];
+          const reviewsMap = loadShiftReviewsMap();
 
           // Garante que todo turno possui maxRate, rate, title e data formatada válidos
+          // e preserva avaliações persistidas localmente (academia -> professor e professor -> academia)
           const fetchedShifts: Shift[] = rawShifts.map((s: any) => {
             const rateVal = Number(s.maxRate ?? s.rate ?? 45);
+            const locShift = localShifts.find((ls) => ls.id === s.id);
+            const storedReviews = reviewsMap[s.id];
+
+            const instReview = locShift?.instructorReview || storedReviews?.instructorReview;
+            const instReviewed = Boolean(s.instructorReviewedByGym || locShift?.instructorReviewedByGym || instReview);
+            const instReviewedAt = s.instructorReviewedAt || locShift?.instructorReviewedAt || instReview?.reviewedAt;
+
+            const gReview = locShift?.gymReview || storedReviews?.gymReview;
+            const gReviewed = Boolean(s.gymReviewedByInstructor || locShift?.gymReviewedByInstructor || gReview);
+            const gReviewedAt = s.gymReviewedAt || locShift?.gymReviewedAt || gReview?.reviewedAt;
+
             return {
               ...s,
               rate: rateVal,
               maxRate: rateVal,
               title: s.title || `${s.modality || "Aula"} - Aula`,
-              dateFormatted: s.dateFormatted || `${formatDateDDMMAAAA(s.date)} · ${s.startTime} – ${s.endTime}`
+              dateFormatted: s.dateFormatted || `${formatDateDDMMAAAA(s.date)} · ${s.startTime} – ${s.endTime}`,
+              instructorReviewedByGym: instReviewed,
+              instructorReviewedAt: instReviewedAt,
+              instructorReview: instReview,
+              gymReviewedByInstructor: gReviewed,
+              gymReviewedAt: gReviewedAt,
+              gymReview: gReview
             };
           });
 
@@ -1821,30 +1875,68 @@ export const useAppStore = create<AppState>()(
   },
 
   submitInstructorReview: (shiftId, instructorId, rating, criteria, badges, wouldHireAgain, comment) => {
+    const existingShift = get().shifts.find((s) => s.id === shiftId);
+    const isEdit = Boolean(existingShift?.instructorReviewedByGym);
+    const prevReview = existingShift?.instructorReview;
+    const originalReviewedAt = existingShift?.instructorReviewedAt || prevReview?.reviewedAt || new Date().toISOString();
+
+    if (isEdit && existingShift?.instructorReviewedAt && !canEditReview(true, existingShift.instructorReviewedAt).canEdit) {
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const storedReview: StoredShiftReview = {
+      rating,
+      criteria,
+      badges,
+      recommend: wouldHireAgain,
+      comment,
+      reviewedAt: originalReviewedAt,
+      updatedAt: isEdit ? nowIso : undefined
+    };
+
+    saveShiftReviewToStorage(shiftId, "instructorReview", storedReview);
+
     set((state) => {
       const updatedInstructors = state.instructors.map((inst) => {
         if (inst.id !== instructorId) return inst;
         const count = inst.ratingCount || 0;
-        const newCount = count + 1;
-
         const oldCriteria = inst.criteria || {
           pontualidade: inst.rating || 5.0,
           tecnica: inst.rating || 5.0,
           postura: inst.rating || 5.0
         };
-        const newCriteria: CriteriaBreakdown = {
-          pontualidade: Number(((oldCriteria.pontualidade * count + criteria.pontualidade) / newCount).toFixed(1)),
-          tecnica: Number(((oldCriteria.tecnica * count + criteria.tecnica) / newCount).toFixed(1)),
-          postura: Number(((oldCriteria.postura * count + criteria.postura) / newCount).toFixed(1))
-        };
-        const newRating = Number(((newCriteria.pontualidade + newCriteria.tecnica + newCriteria.postura) / 3).toFixed(1));
 
+        let newCount = count;
+        let newCriteria: CriteriaBreakdown;
+        let newHireAgainRate = inst.wouldHireAgainRate ?? 100;
+
+        if (isEdit && prevReview && count > 0) {
+          const prevCrit = prevReview.criteria as CriteriaBreakdown;
+          const clamp = (v: number) => Math.max(1, Math.min(5, Number(v.toFixed(1))));
+          newCriteria = {
+            pontualidade: clamp((oldCriteria.pontualidade * count - (prevCrit.pontualidade ?? criteria.pontualidade) + criteria.pontualidade) / count),
+            tecnica: clamp((oldCriteria.tecnica * count - (prevCrit.tecnica ?? criteria.tecnica) + criteria.tecnica) / count),
+            postura: clamp((oldCriteria.postura * count - (prevCrit.postura ?? criteria.postura) + criteria.postura) / count)
+          };
+          const currentPositives = Math.round(((inst.wouldHireAgainRate ?? 100) / 100) * count);
+          const deltaPos = (wouldHireAgain ? 1 : 0) - (prevReview.recommend ? 1 : 0);
+          newHireAgainRate = Math.max(0, Math.min(100, Math.round(((currentPositives + deltaPos) / count) * 100)));
+        } else {
+          newCount = count + 1;
+          newCriteria = {
+            pontualidade: Number(((oldCriteria.pontualidade * count + criteria.pontualidade) / newCount).toFixed(1)),
+            tecnica: Number(((oldCriteria.tecnica * count + criteria.tecnica) / newCount).toFixed(1)),
+            postura: Number(((oldCriteria.postura * count + criteria.postura) / newCount).toFixed(1))
+          };
+          const currentPositives = Math.round(((inst.wouldHireAgainRate ?? 100) / 100) * count);
+          const newPositives = currentPositives + (wouldHireAgain ? 1 : 0);
+          newHireAgainRate = Math.round((newPositives / newCount) * 100);
+        }
+
+        const newRating = Number(((newCriteria.pontualidade + newCriteria.tecnica + newCriteria.postura) / 3).toFixed(1));
         const existingBadges = inst.badges || [];
         const mergedBadges = Array.from(new Set([...existingBadges, ...badges]));
-
-        const currentPositives = Math.round(((inst.wouldHireAgainRate ?? 100) / 100) * count);
-        const newPositives = currentPositives + (wouldHireAgain ? 1 : 0);
-        const newHireAgainRate = Math.round((newPositives / newCount) * 100);
 
         return {
           ...inst,
@@ -1857,7 +1949,14 @@ export const useAppStore = create<AppState>()(
       });
 
       const updatedShifts = state.shifts.map((s) =>
-        s.id === shiftId ? { ...s, instructorReviewedByGym: true } : s
+        s.id === shiftId
+          ? {
+              ...s,
+              instructorReviewedByGym: true,
+              instructorReviewedAt: originalReviewedAt,
+              instructorReview: storedReview
+            }
+          : s
       );
 
       return {
@@ -1874,30 +1973,68 @@ export const useAppStore = create<AppState>()(
   },
 
   submitGymReview: (shiftId, gymId, rating, criteria, badges, wouldRecommend, comment) => {
+    const existingShift = get().shifts.find((s) => s.id === shiftId);
+    const isEdit = Boolean(existingShift?.gymReviewedByInstructor);
+    const prevReview = existingShift?.gymReview;
+    const originalReviewedAt = existingShift?.gymReviewedAt || prevReview?.reviewedAt || new Date().toISOString();
+
+    if (isEdit && existingShift?.gymReviewedAt && !canEditReview(true, existingShift.gymReviewedAt).canEdit) {
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const storedReview: StoredShiftReview = {
+      rating,
+      criteria,
+      badges,
+      recommend: wouldRecommend,
+      comment,
+      reviewedAt: originalReviewedAt,
+      updatedAt: isEdit ? nowIso : undefined
+    };
+
+    saveShiftReviewToStorage(shiftId, "gymReview", storedReview);
+
     set((state) => {
       const updatedGyms = state.gyms.map((gym) => {
         if (gym.id !== gymId) return gym;
         const count = gym.ratingCount || 0;
-        const newCount = count + 1;
-
         const oldCriteria = gym.criteria || {
           recepcao: gym.rating || 5.0,
           estrutura: gym.rating || 5.0,
           pagamento: gym.rating || 5.0
         };
-        const newCriteria: GymCriteriaBreakdown = {
-          recepcao: Number(((oldCriteria.recepcao * count + criteria.recepcao) / newCount).toFixed(1)),
-          estrutura: Number(((oldCriteria.estrutura * count + criteria.estrutura) / newCount).toFixed(1)),
-          pagamento: Number(((oldCriteria.pagamento * count + criteria.pagamento) / newCount).toFixed(1))
-        };
-        const newRating = Number(((newCriteria.recepcao + newCriteria.estrutura + newCriteria.pagamento) / 3).toFixed(1));
 
+        let newCount = count;
+        let newCriteria: GymCriteriaBreakdown;
+        let newRecommendRate = gym.wouldRecommendRate ?? 100;
+
+        if (isEdit && prevReview && count > 0) {
+          const prevCrit = prevReview.criteria as GymCriteriaBreakdown;
+          const clamp = (v: number) => Math.max(1, Math.min(5, Number(v.toFixed(1))));
+          newCriteria = {
+            recepcao: clamp((oldCriteria.recepcao * count - (prevCrit.recepcao ?? criteria.recepcao) + criteria.recepcao) / count),
+            estrutura: clamp((oldCriteria.estrutura * count - (prevCrit.estrutura ?? criteria.estrutura) + criteria.estrutura) / count),
+            pagamento: clamp((oldCriteria.pagamento * count - (prevCrit.pagamento ?? criteria.pagamento) + criteria.pagamento) / count)
+          };
+          const currentPositives = Math.round(((gym.wouldRecommendRate ?? 100) / 100) * count);
+          const deltaPos = (wouldRecommend ? 1 : 0) - (prevReview.recommend ? 1 : 0);
+          newRecommendRate = Math.max(0, Math.min(100, Math.round(((currentPositives + deltaPos) / count) * 100)));
+        } else {
+          newCount = count + 1;
+          newCriteria = {
+            recepcao: Number(((oldCriteria.recepcao * count + criteria.recepcao) / newCount).toFixed(1)),
+            estrutura: Number(((oldCriteria.estrutura * count + criteria.estrutura) / newCount).toFixed(1)),
+            pagamento: Number(((oldCriteria.pagamento * count + criteria.pagamento) / newCount).toFixed(1))
+          };
+          const currentPositives = Math.round(((gym.wouldRecommendRate ?? 100) / 100) * count);
+          const newPositives = currentPositives + (wouldRecommend ? 1 : 0);
+          newRecommendRate = Math.round((newPositives / newCount) * 100);
+        }
+
+        const newRating = Number(((newCriteria.recepcao + newCriteria.estrutura + newCriteria.pagamento) / 3).toFixed(1));
         const existingBadges = gym.badges || [];
         const mergedBadges = Array.from(new Set([...existingBadges, ...badges]));
-
-        const currentPositives = Math.round(((gym.wouldRecommendRate ?? 100) / 100) * count);
-        const newPositives = currentPositives + (wouldRecommend ? 1 : 0);
-        const newRecommendRate = Math.round((newPositives / newCount) * 100);
 
         return {
           ...gym,
@@ -1910,7 +2047,14 @@ export const useAppStore = create<AppState>()(
       });
 
       const updatedShifts = state.shifts.map((s) =>
-        s.id === shiftId ? { ...s, gymReviewedByInstructor: true } : s
+        s.id === shiftId
+          ? {
+              ...s,
+              gymReviewedByInstructor: true,
+              gymReviewedAt: originalReviewedAt,
+              gymReview: storedReview
+            }
+          : s
       );
 
       return {

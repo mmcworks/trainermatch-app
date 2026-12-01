@@ -65,7 +65,7 @@ import {
   Edit3,
   CalendarCheck
 } from "lucide-react";
-import { Instructor, Shift, Gym, DayAvailability, DEFAULT_WEEK_DAYS, formatDateDDMMAAAA, PixKeyItem, canCancelShift, maskPhone, maskCpf, maskCnpj, maskDate, formatToDDMMAAAA, blockNonNumericKeyDown, isTimeInPastForDate, getTodayDateString, OfferedSlot, MODALITY_CATEGORIES, WorkExperience } from "@/store/mock-data";
+import { Instructor, Shift, Gym, DayAvailability, DEFAULT_WEEK_DAYS, formatDateDDMMAAAA, PixKeyItem, canCancelShift, canEditReview, maskPhone, maskCpf, maskCnpj, maskDate, formatToDDMMAAAA, blockNonNumericKeyDown, isTimeInPastForDate, getTodayDateString, OfferedSlot, MODALITY_CATEGORIES, WorkExperience } from "@/store/mock-data";
 import { timeToMinutes, checkInstructorShiftConflict, checkCheckInEligibility, checkExternalWorkConflict, checkExternalWorkDisplacementWarning } from "@/store/use-app-store";
 import { TimeStepperInput } from "@/components/time-stepper-input";
 import { RateStepperInput } from "@/components/rate-stepper-input";
@@ -2920,12 +2920,35 @@ export const ProfessorView: React.FC = () => {
                                   <span>Validação da Academia: {shift.gymValidationAt || "10:15"}</span>
                                 </div>
 
-                                {shift.gymReviewedByInstructor ? (
-                                  <div className="pt-1.5 flex items-center justify-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 border-t border-emerald-200/60 dark:border-emerald-800/40">
-                                    <Star size={12} className="text-amber-500 fill-amber-500" strokeWidth={1.5} />
-                                    <span>Academia Avaliada por você</span>
-                                  </div>
-                                ) : (
+                                {shift.gymReviewedByInstructor ? (() => {
+                                  const editInfo = canEditReview(shift.gymReviewedByInstructor, shift.gymReviewedAt);
+                                  return (
+                                    <div className="pt-1.5 space-y-1.5 border-t border-emerald-200/60 dark:border-emerald-800/40">
+                                      <div className="flex items-center justify-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                                        <Star size={12} className="text-amber-500 fill-amber-500" strokeWidth={1.5} />
+                                        <span>
+                                          Academia Avaliada {shift.gymReview?.rating ? `(${shift.gymReview.rating.toFixed(1)} ★)` : "por você"}
+                                        </span>
+                                      </div>
+                                      {editInfo.canEdit ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            if (gym) setReviewGymShift({ shift, gym });
+                                          }}
+                                          className="w-full py-1.5 px-3 rounded-full bg-white dark:bg-navy-800 hover:bg-slate-100 dark:hover:bg-navy-700 text-navy-900 dark:text-white border border-emerald-200 dark:border-emerald-800 font-bold text-[11px] flex items-center justify-center gap-1.5 transition-all"
+                                        >
+                                          <Edit3 size={12} />
+                                          <span>Editar Avaliação (restam {editInfo.daysLeft}d)</span>
+                                        </button>
+                                      ) : (
+                                        <p className="text-[10px] text-center text-emerald-700/70 dark:text-emerald-400/70">
+                                          Avaliação finalizada (prazo de 7 dias encerrado)
+                                        </p>
+                                      )}
+                                    </div>
+                                  );
+                                })() : (
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -7180,6 +7203,8 @@ export const ProfessorView: React.FC = () => {
           targetAvatarOrLogo={reviewGymShift.gym.logo}
           shiftTitle={reviewGymShift.shift.title}
           shiftDateFormatted={reviewGymShift.shift.dateFormatted || reviewGymShift.shift.date}
+          isEditing={Boolean(reviewGymShift.shift.gymReviewedByInstructor)}
+          initialData={reviewGymShift.shift.gymReview}
           onSubmit={(data) => {
             submitGymReview(
               reviewGymShift.shift.id,

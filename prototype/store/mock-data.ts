@@ -160,6 +160,16 @@ export interface OfferedSlot {
 }
 
 
+export interface StoredShiftReview {
+  rating: number;
+  criteria: CriteriaBreakdown | GymCriteriaBreakdown;
+  badges: string[];
+  recommend: boolean;
+  comment?: string;
+  reviewedAt: string;
+  updatedAt?: string;
+}
+
 export interface Shift {
   id: string;
   gymId: string;
@@ -180,11 +190,36 @@ export interface Shift {
   instructorCheckInAt?: string; // Confirmação de presença feita pelo professor no início da aula
   gymValidationAt?: string;     // Validação posterior de presença feita pela academia
   instructorReviewedByGym?: boolean; // Se a academia já avaliou o professor deste turno
+  instructorReviewedAt?: string;     // ISO timestamp da primeira avaliação da academia
+  instructorReview?: StoredShiftReview;
   gymReviewedByInstructor?: boolean; // Se o professor já avaliou a academia deste turno
+  gymReviewedAt?: string;            // ISO timestamp da primeira avaliação do professor
+  gymReview?: StoredShiftReview;
   cancelledBy?: "professor" | "academia";
   cancelledByName?: string;
   cancellationReason?: string;
   cancelledAt?: string;
+}
+
+const REVIEW_EDIT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000; // 7 dias
+
+export function canEditReview(isReviewed?: boolean, reviewedAt?: string): {
+  canEdit: boolean;
+  daysLeft: number;
+} {
+  if (!isReviewed || !reviewedAt) {
+    return { canEdit: false, daysLeft: 0 };
+  }
+  const reviewedTime = new Date(reviewedAt).getTime();
+  if (Number.isNaN(reviewedTime)) {
+    return { canEdit: false, daysLeft: 0 };
+  }
+  const elapsed = Date.now() - reviewedTime;
+  if (elapsed > REVIEW_EDIT_WINDOW_MS) {
+    return { canEdit: false, daysLeft: 0 };
+  }
+  const daysLeft = Math.max(1, Math.ceil((REVIEW_EDIT_WINDOW_MS - elapsed) / (24 * 60 * 60 * 1000)));
+  return { canEdit: true, daysLeft };
 }
 
 export function canCancelShift(shift: Shift): {

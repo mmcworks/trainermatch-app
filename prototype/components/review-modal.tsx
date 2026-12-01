@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Star,
   X,
@@ -38,6 +38,14 @@ export interface ReviewModalProps {
   targetAvatarOrLogo?: string;
   shiftTitle: string;
   shiftDateFormatted: string;
+  isEditing?: boolean;
+  initialData?: {
+    rating: number;
+    criteria: CriteriaBreakdown | GymCriteriaBreakdown;
+    badges: string[];
+    recommend: boolean;
+    comment?: string;
+  };
   onSubmit: (data: {
     rating: number;
     criteria: CriteriaBreakdown | GymCriteriaBreakdown;
@@ -69,6 +77,8 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({
   targetAvatarOrLogo,
   shiftTitle,
   shiftDateFormatted,
+  isEditing = false,
+  initialData,
   onSubmit
 }) => {
   const isGymReviewing = type === "gym_reviews_instructor";
@@ -100,6 +110,38 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({
 
   // Comment
   const [comment, setComment] = useState("");
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (initialData) {
+      setOverallRating(initialData.rating ?? 5);
+      if (isGymReviewing) {
+        const crit = initialData.criteria as CriteriaBreakdown;
+        setInstructorCriteria({
+          pontualidade: crit?.pontualidade ?? 5,
+          tecnica: crit?.tecnica ?? 5,
+          postura: crit?.postura ?? 5
+        });
+      } else {
+        const crit = initialData.criteria as GymCriteriaBreakdown;
+        setGymCriteria({
+          recepcao: crit?.recepcao ?? 5,
+          estrutura: crit?.estrutura ?? 5,
+          pagamento: crit?.pagamento ?? 5
+        });
+      }
+      setSelectedBadges(initialData.badges || []);
+      setRecommend(initialData.recommend ?? true);
+      setComment(initialData.comment || "");
+    } else {
+      setOverallRating(5);
+      setInstructorCriteria({ pontualidade: 5, tecnica: 5, postura: 5 });
+      setGymCriteria({ recepcao: 5, estrutura: 5, pagamento: 5 });
+      setSelectedBadges([]);
+      setRecommend(true);
+      setComment("");
+    }
+  }, [isOpen, initialData, isGymReviewing]);
 
   const badgesList: QualityBadge[] = isGymReviewing
     ? PROFESSOR_QUALITY_BADGES
@@ -206,7 +248,7 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({
           )}
           <div>
             <h3 className="font-bold text-navy-900 dark:text-white text-base leading-tight">
-              {isGymReviewing ? `Avaliar ${targetName}` : `Avaliar ${targetName}`}
+              {isEditing ? `Editar Avaliação · ${targetName}` : `Avaliar ${targetName}`}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               {shiftTitle} · {shiftDateFormatted}
@@ -575,7 +617,7 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({
             className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-bold rounded-xl text-sm shadow-sm shadow-emerald-600/20 transition-all flex items-center justify-center gap-2"
           >
             <Check className="w-4 h-4" strokeWidth={1.5} />
-            <span>Enviar Avaliação</span>
+            <span>{isEditing ? "Salvar Alterações" : "Enviar Avaliação"}</span>
           </button>
 
           <button
